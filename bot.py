@@ -122,7 +122,7 @@ Rules:
 
 async def analyze_vacancy(post_text: str, profile: dict) -> VacancyAnalysis:
     response = await client.aio.models.generate_content(
-        model="gemini-2.5-flash",
+        model="gemini-3.5-flash-lite",
         contents=f"Analyze this Telegram job post:\n\n{post_text}",
         config=types.GenerateContentConfig(
             system_instruction=build_system_prompt(profile),
