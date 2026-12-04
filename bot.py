@@ -1,17 +1,21 @@
 import asyncio
 import html
 import os
+import socket
+import sqlite3
+import ssl
+from contextlib import closing
 from typing import Literal
 
-import socket
-import ssl
 import certifi
-from aiogram.client.session.aiohttp import AiohttpSession
-
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import Message
 from dotenv import load_dotenv
 from google import genai
@@ -24,49 +28,104 @@ BOT_TOKEN = os.getenv("BOT_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 client = genai.Client(api_key=GEMINI_API_KEY)
-dp = Dispatcher()
+dp = Dispatcher(storage=MemoryStorage())
+
+DB_PATH = "profiles.db"
+
+
+def init_db() -> None:
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        with conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_profiles (
+                    user_id INTEGER PRIMARY KEY,
+                    role_and_stack TEXT NOT NULL,
+                    constraints TEXT NOT NULL,
+                    portfolio TEXT NOT NULL,
+                    pitch_language TEXT NOT NULL
+                )
+                """
+            )
+
+
+def save_profile(user_id: int, role_and_stack: str, constraints: str, portfolio: str, pitch_language: str) -> None:
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO user_profiles (user_id, role_and_stack, constraints, portfolio, pitch_language)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    role_and_stack = excluded.role_and_stack,
+                    constraints = excluded.constraints,
+                    portfolio = excluded.portfolio,
+                    pitch_language = excluded.pitch_language
+                """,
+                (user_id, role_and_stack, constraints, portfolio, pitch_language),
+            )
+
+
+def get_profile(user_id: int) -> dict | None:
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute("SELECT * FROM user_profiles WHERE user_id = ?", (user_id,)).fetchone()
+        return dict(row) if row else None
+
+
+class SetupForm(StatesGroup):
+    role_and_stack = State()
+    constraints = State()
+    portfolio = State()
+    pitch_language = State()
 
 
 class VacancyAnalysis(BaseModel):
     verdict: Literal["APPLY", "SKIP", "MAYBE"] = Field(
-        description="APPLY if remote international B2B/crypto friendly and stack aligns; SKIP if ТК РФ, Moscow office, or strict 3+ yrs senior; MAYBE if unclear."
+        description="APPLY if job fits user's stack and respects all user constraints; SKIP if any hard constraint is violated; MAYBE if key details are missing."
     )
-    role_title: str = Field(description="Short role title in English.")
+    role_title: str = Field(description="Short role title.")
     blockers: list[str] = Field(
-        description="Hard blockers for an Indian remote contractor (e.g. 'ТК РФ contract', 'Moscow office required', '3+ years commercial exp'). Empty if none."
+        description="Specific mismatches or constraint violations against the user's profile. Empty if none."
     )
     payment_and_format: str = Field(
-        description="Contract type, payment method (B2B/USDT/ТК РФ), and remote status."
+        description="Contract type, salary/payment method, and remote/location status."
     )
     stack_match_score: int = Field(
-        ge=0, le=100, description="0-100 match score against Python, FastAPI, Polars, Playwright, TypeScript, Gemini API, Make.com."
+        ge=0, le=100, description="0-100 match score against the user's specified target role and stack."
     )
     recruiter_handle: str = Field(
         description="Telegram @handle or contact mentioned in post, or 'Not listed'."
     )
-    russian_pitch: str = Field(
-        description="Tailored, concise Russian outreach message referencing matching stack and portfolio (GitHub: siddharth-builds, NanoScripts, ListKit), or empty string if verdict is SKIP."
+    outreach_pitch: str = Field(
+        description="Tailored, concise outreach message in the user's requested pitch language referencing their matching skills and portfolio links, or empty string if verdict is SKIP."
     )
 
 
-SYSTEM_PROMPT = """
-You are a technical job-screening assistant for Siddharth (23, Ahilyanagar, India; BCA graduate, MCA AI/ML student).
-Candidate profile:
-- Stack: Python, TypeScript, JavaScript, Playwright (E2E/API, mocking, Docker), FastAPI, Polars, Gemini API (structured outputs), Make.com webhooks, SQL, Git.
-- Projects: NanoScripts (https://nanoscripts-home.vercel.app/), ListKit (https://listkit-navy.vercel.app/), GitHub (https://github.com/siddharth-builds).
-- Languages: Fluent English, basic reading/writing Russian (A2).
-- Hard Legal Constraints: Located in India. CANNOT sign Russian Labor Code (ТК РФ) contracts, CANNOT work in a Moscow/RF office, CANNOT pass Russian bank/telecom security clearance. CAN work remotely via B2B/contractor agreements and receive USDT/crypto or international transfers.
+def build_system_prompt(profile: dict) -> str:
+    return f"""
+You are a strict technical job-screening assistant evaluating a job post for a specific candidate.
 
-Analyze the forwarded Telegram job posting strictly against these constraints. If verdict is APPLY or MAYBE, write a natural, polite Russian outreach message tailored to the post's exact requirements without flattery.
+Candidate Criteria:
+- Target Role & Skills/Stack: {profile['role_and_stack']}
+- Hard Constraints / Dealbreakers: {profile['constraints']}
+- Portfolio & Links: {profile['portfolio']}
+- Preferred Outreach Pitch Language: {profile['pitch_language']}
+
+Rules:
+1. Check every requirement in the job post against the candidate's Hard Constraints. If any dealbreaker is violated (e.g. wrong contract type, required relocation/office, minimum years of experience above candidate's limit, restricted country/timezone), set verdict to SKIP and list exact blockers.
+2. Score stack_match_score (0-100) strictly against their Target Role & Skills.
+3. If verdict is APPLY or MAYBE, write a concise, natural, polite outreach message in {profile['pitch_language']} (no fluff or flattery) highlighting matching skills and their portfolio links.
+4. If verdict is SKIP, set outreach_pitch to an empty string.
 """
 
 
-async def analyze_vacancy(post_text: str) -> VacancyAnalysis:
+async def analyze_vacancy(post_text: str, profile: dict) -> VacancyAnalysis:
     response = await client.aio.models.generate_content(
-        model="gemini-3.5-flash-lite",
+        model="gemini-2.5-flash",
         contents=f"Analyze this Telegram job post:\n\n{post_text}",
         config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
+            system_instruction=build_system_prompt(profile),
             response_mime_type="application/json",
             response_schema=VacancyAnalysis,
             temperature=0.2,
@@ -78,10 +137,115 @@ async def analyze_vacancy(post_text: str) -> VacancyAnalysis:
 
 
 @dp.message(CommandStart())
-async def cmd_start(message: Message) -> None:
+async def cmd_start(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    if message.from_user is None:
+        return
+    profile = get_profile(message.from_user.id)
+    if profile:
+        await message.answer(
+            "Welcome back! Your custom job profile is active.\n\n"
+            "• Forward or paste any job post to screen it.\n"
+            "• Send /profile to view your saved criteria.\n"
+            "• Send /setup to update your criteria."
+        )
+    else:
+        await message.answer(
+            "Welcome! Before forwarding job posts, let's set up your personal filter criteria (takes 30 seconds).\n\n"
+            "Send /setup to configure your role, stack, and dealbreakers."
+        )
+
+
+@dp.message(Command("profile"))
+async def cmd_profile(message: Message) -> None:
+    if message.from_user is None:
+        return
+    profile = get_profile(message.from_user.id)
+    if not profile:
+        await message.answer("No profile saved yet. Send /setup to create yours.")
+        return
+
     await message.answer(
-        "Forward or paste any Russian/English Telegram job post here. "
-        "I will check for ТК РФ / location blockers, score your stack fit, and draft a Russian reply."
+        f"<b>Your Active Filter Criteria:</b>\n\n"
+        f"<b>Role & Stack:</b> {html.escape(profile['role_and_stack'])}\n"
+        f"<b>Constraints:</b> {html.escape(profile['constraints'])}\n"
+        f"<b>Portfolio:</b> {html.escape(profile['portfolio'])}\n"
+        f"<b>Pitch Language:</b> {html.escape(profile['pitch_language'])}\n\n"
+        f"Send /setup anytime to edit."
+    )
+
+
+@dp.message(Command("cancel"))
+async def cmd_cancel(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer("Setup cancelled.")
+
+
+@dp.message(Command("setup"))
+async def cmd_setup(message: Message, state: FSMContext) -> None:
+    await state.set_state(SetupForm.role_and_stack)
+    await message.answer(
+        "<b>Step 1/4 — Target Role & Stack</b>\n"
+        "What roles, experience level, and tools/skills are you looking for?\n\n"
+        "<i>Example: Junior/Mid QA Automation & Python Backend (Playwright, TypeScript, Python, FastAPI, SQL, AI agents)</i>"
+    )
+
+
+@dp.message(SetupForm.role_and_stack, F.text)
+async def process_role_stack(message: Message, state: FSMContext) -> None:
+    if not message.text:
+        return
+    await state.update_data(role_and_stack=message.text.strip())
+    await state.set_state(SetupForm.constraints)
+    await message.answer(
+        "<b>Step 2/4 — Hard Constraints & Dealbreakers</b>\n"
+        "List your location, contract, timezone, or experience limits so the bot skips bad matches.\n\n"
+        "<i>Example: Located in India. Remote only, B2B/contractor or USDT crypto pay. Skip ТК РФ, Moscow office, US-only timezones, or 3+ yrs senior roles.</i>"
+    )
+
+
+@dp.message(SetupForm.constraints, F.text)
+async def process_constraints(message: Message, state: FSMContext) -> None:
+    if not message.text:
+        return
+    await state.update_data(constraints=message.text.strip())
+    await state.set_state(SetupForm.portfolio)
+    await message.answer(
+        "<b>Step 3/4 — Portfolio & Links</b>\n"
+        "Paste the GitHub, website, or project links you want included in your outreach pitch (or type <code>None</code>)."
+    )
+
+
+@dp.message(SetupForm.portfolio, F.text)
+async def process_portfolio(message: Message, state: FSMContext) -> None:
+    if not message.text:
+        return
+    await state.update_data(portfolio=message.text.strip())
+    await state.set_state(SetupForm.pitch_language)
+    await message.answer(
+        "<b>Step 4/4 — Outreach Pitch Language</b>\n"
+        "What language should your ready-to-copy reply be written in?\n\n"
+        "<i>Example: Russian (concise, professional) or English</i>"
+    )
+
+
+@dp.message(SetupForm.pitch_language, F.text)
+async def process_pitch_language(message: Message, state: FSMContext) -> None:
+    if message.from_user is None:
+        return
+    if not message.text:
+        return
+    data = await state.get_data()
+    save_profile(
+        user_id=message.from_user.id,
+        role_and_stack=data["role_and_stack"],
+        constraints=data["constraints"],
+        portfolio=data["portfolio"],
+        pitch_language=message.text.strip(),
+    )
+    await state.clear()
+    await message.answer(
+        "Your custom criteria are saved! Forward or paste any job post now to test it."
     )
 
 
@@ -92,10 +256,17 @@ async def handle_vacancy(message: Message) -> None:
         await message.answer("Send or forward the full job description text.")
         return
 
-    status_msg = await message.answer("Analyzing post...")
+    if message.from_user is None:
+        return
+    profile = get_profile(message.from_user.id)
+    if not profile:
+        await message.answer("Please run /setup first so I know your skills and dealbreakers.")
+        return
+
+    status_msg = await message.answer("Analyzing against your profile...")
 
     try:
-        result = await analyze_vacancy(raw_text)
+        result = await analyze_vacancy(raw_text, profile)
 
         badge = {"APPLY": "🟢 APPLY", "MAYBE": "🟡 MAYBE", "SKIP": "🔴 SKIP"}[result.verdict]
         blockers_text = (
@@ -112,9 +283,9 @@ async def handle_vacancy(message: Message) -> None:
             f"\n<b>Blockers / Notes:</b>\n{blockers_text}",
         ]
 
-        if result.verdict != "SKIP" and result.russian_pitch:
+        if result.verdict != "SKIP" and result.outreach_pitch:
             lines.append(
-                f"\n<b>Draft Pitch (tap to copy):</b>\n<pre>{html.escape(result.russian_pitch)}</pre>"
+                f"\n<b>Draft Pitch (tap to copy):</b>\n<pre>{html.escape(result.outreach_pitch)}</pre>"
             )
 
         await status_msg.edit_text("\n".join(lines))
@@ -127,6 +298,8 @@ async def main() -> None:
     if not BOT_TOKEN or not GEMINI_API_KEY:
         raise RuntimeError("Set BOT_TOKEN and GEMINI_API_KEY in your .env file.")
 
+    init_db()
+
     ssl_context = ssl.create_default_context(cafile=certifi.where())
     session = AiohttpSession()
     session._connector_init["family"] = socket.AF_INET
@@ -138,7 +311,7 @@ async def main() -> None:
         session=session,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    print("Bot is running! Message @personnel_vacancy_filter_bot on Telegram...")
+    print("Multi-user Vacancy Filter Bot is running...")
     await dp.start_polling(bot)
 
 

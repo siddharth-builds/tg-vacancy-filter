@@ -1,18 +1,18 @@
 # Telegram Vacancy Filter Bot
 
-A Telegram bot that screens forwarded or pasted job posts against a candidate profile and practical work constraints. It uses Google Gemini to identify potential blockers, estimate technology-stack fit, and draft a tailored Russian outreach message for suitable roles.
+A Telegram bot that screens forwarded or pasted job posts against each user's profile and work constraints. It uses Google Gemini to identify potential blockers, estimate technology-stack fit, and draft an outreach message in the user's preferred language.
 
 ## What it does
 
-Send the bot the text of a Russian- or English-language vacancy. It returns:
+Set up a profile with `/setup`, then send the bot the text or caption of a vacancy (at least 30 characters). It returns:
 
 - **APPLY**, **MAYBE**, or **SKIP** recommendation
 - A stack-match score out of 100
 - Contract, payment, and remote-work details found in the post
 - Potential blockers and the recruiter’s Telegram handle, if listed
-- A concise Russian outreach draft for APPLY and MAYBE results
+- A concise outreach draft in your configured language for APPLY and MAYBE results
 
-The screening profile and criteria are defined in `bot.py` (`SYSTEM_PROMPT` and `VacancyAnalysis`). Review and customize them for your own circumstances before using the bot.
+Profiles are stored separately by Telegram user ID in the local `profiles.db` SQLite database. Use `/profile` to review your saved criteria and `/setup` to update them.
 
 ## Requirements
 
@@ -50,7 +50,7 @@ The screening profile and criteria are defined in `bot.py` (`SYSTEM_PROMPT` and 
 3. Install the dependencies:
 
    ```bash
-   python -m pip install aiogram certifi google-genai pydantic python-dotenv
+   python -m pip install -r requirements.txt
    ```
 
 4. Create a `.env` file in the project root:
@@ -73,14 +73,15 @@ When the terminal reports that the bot is running, open it in Telegram and send 
 ## Use
 
 1. Start a chat with your bot and send `/start`.
-2. Forward a vacancy or paste its full text. Posts shorter than 30 characters are rejected.
-3. Read the result and verify the source posting’s details before contacting the recruiter or making a decision.
+2. Send `/setup` and answer the four prompts for your target role/stack, constraints, portfolio, and outreach language.
+3. Forward a vacancy or paste its full text. Posts shorter than 30 characters are rejected.
+4. Read the result and verify the source posting’s details before contacting the recruiter or making a decision.
 
 The bot analyzes message text and captions. It does not extract text from images or other attachments.
 
 ## Configuration and limitations
 
-- The candidate profile, hard constraints, stack-match criteria, and outreach tone are in `SYSTEM_PROMPT` and the `VacancyAnalysis` field descriptions in `bot.py`.
+- The candidate profile, hard constraints, stack-match criteria, and outreach language are configured individually with `/setup`.
 - The Gemini model is configured in `analyze_vacancy()`.
 - Results are AI-generated and may be incomplete or incorrect. Treat the verdict, extracted terms, and generated message as assistance—not legal, employment, or financial advice—and check the original posting yourself.
 - Vacancy text is sent to the configured Gemini API for analysis. Do not send sensitive personal information.
