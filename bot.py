@@ -4,7 +4,10 @@ import os
 import socket
 import sqlite3
 import ssl
+<<<<<<< HEAD
 from contextlib import closing
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
 from typing import Literal
 
 import certifi
@@ -34,6 +37,7 @@ DB_PATH = "profiles.db"
 
 
 def init_db() -> None:
+<<<<<<< HEAD
     with closing(sqlite3.connect(DB_PATH)) as conn:
         with conn:
             conn.execute(
@@ -68,6 +72,40 @@ def save_profile(user_id: int, role_and_stack: str, constraints: str, portfolio:
 
 def get_profile(user_id: int) -> dict | None:
     with closing(sqlite3.connect(DB_PATH)) as conn:
+=======
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_profiles (
+                user_id INTEGER PRIMARY KEY,
+                role_and_stack TEXT NOT NULL,
+                constraints TEXT NOT NULL,
+                portfolio TEXT NOT NULL,
+                pitch_language TEXT NOT NULL
+            )
+            """
+        )
+
+
+def save_profile(user_id: int, role_and_stack: str, constraints: str, portfolio: str, pitch_language: str) -> None:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            """
+            INSERT INTO user_profiles (user_id, role_and_stack, constraints, portfolio, pitch_language)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id) DO UPDATE SET
+                role_and_stack = excluded.role_and_stack,
+                constraints = excluded.constraints,
+                portfolio = excluded.portfolio,
+                pitch_language = excluded.pitch_language
+            """,
+            (user_id, role_and_stack, constraints, portfolio, pitch_language),
+        )
+
+
+def get_profile(user_id: int) -> dict | None:
+    with sqlite3.connect(DB_PATH) as conn:
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
         conn.row_factory = sqlite3.Row
         row = conn.execute("SELECT * FROM user_profiles WHERE user_id = ?", (user_id,)).fetchone()
         return dict(row) if row else None
@@ -116,7 +154,10 @@ Rules:
 1. Check every requirement in the job post against the candidate's Hard Constraints. If any dealbreaker is violated (e.g. wrong contract type, required relocation/office, minimum years of experience above candidate's limit, restricted country/timezone), set verdict to SKIP and list exact blockers.
 2. Score stack_match_score (0-100) strictly against their Target Role & Skills.
 3. If verdict is APPLY or MAYBE, write a concise, natural, polite outreach message in {profile['pitch_language']} (no fluff or flattery) highlighting matching skills and their portfolio links.
+<<<<<<< HEAD
 4. If verdict is SKIP, set outreach_pitch to an empty string.
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
 """
 
 
@@ -131,16 +172,17 @@ async def analyze_vacancy(post_text: str, profile: dict) -> VacancyAnalysis:
             temperature=0.2,
         ),
     )
-    if response.text is None:
-        raise RuntimeError("Gemini returned no text response")
     return VacancyAnalysis.model_validate_json(response.text)
 
 
 @dp.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
+<<<<<<< HEAD
     if message.from_user is None:
         return
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
     profile = get_profile(message.from_user.id)
     if profile:
         await message.answer(
@@ -158,8 +200,11 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
 
 @dp.message(Command("profile"))
 async def cmd_profile(message: Message) -> None:
+<<<<<<< HEAD
     if message.from_user is None:
         return
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
     profile = get_profile(message.from_user.id)
     if not profile:
         await message.answer("No profile saved yet. Send /setup to create yours.")
@@ -193,8 +238,11 @@ async def cmd_setup(message: Message, state: FSMContext) -> None:
 
 @dp.message(SetupForm.role_and_stack, F.text)
 async def process_role_stack(message: Message, state: FSMContext) -> None:
+<<<<<<< HEAD
     if not message.text:
         return
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
     await state.update_data(role_and_stack=message.text.strip())
     await state.set_state(SetupForm.constraints)
     await message.answer(
@@ -206,8 +254,11 @@ async def process_role_stack(message: Message, state: FSMContext) -> None:
 
 @dp.message(SetupForm.constraints, F.text)
 async def process_constraints(message: Message, state: FSMContext) -> None:
+<<<<<<< HEAD
     if not message.text:
         return
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
     await state.update_data(constraints=message.text.strip())
     await state.set_state(SetupForm.portfolio)
     await message.answer(
@@ -218,8 +269,11 @@ async def process_constraints(message: Message, state: FSMContext) -> None:
 
 @dp.message(SetupForm.portfolio, F.text)
 async def process_portfolio(message: Message, state: FSMContext) -> None:
+<<<<<<< HEAD
     if not message.text:
         return
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
     await state.update_data(portfolio=message.text.strip())
     await state.set_state(SetupForm.pitch_language)
     await message.answer(
@@ -231,10 +285,13 @@ async def process_portfolio(message: Message, state: FSMContext) -> None:
 
 @dp.message(SetupForm.pitch_language, F.text)
 async def process_pitch_language(message: Message, state: FSMContext) -> None:
+<<<<<<< HEAD
     if message.from_user is None:
         return
     if not message.text:
         return
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
     data = await state.get_data()
     save_profile(
         user_id=message.from_user.id,
@@ -251,11 +308,17 @@ async def process_pitch_language(message: Message, state: FSMContext) -> None:
 
 @dp.message(F.text | F.caption)
 async def handle_vacancy(message: Message) -> None:
+    profile = get_profile(message.from_user.id)
+    if not profile:
+        await message.answer("Please run /setup first so I know your skills and dealbreakers.")
+        return
+
     raw_text = message.text or message.caption or ""
     if len(raw_text.strip()) < 30:
         await message.answer("Send or forward the full job description text.")
         return
 
+<<<<<<< HEAD
     if message.from_user is None:
         return
     profile = get_profile(message.from_user.id)
@@ -263,6 +326,8 @@ async def handle_vacancy(message: Message) -> None:
         await message.answer("Please run /setup first so I know your skills and dealbreakers.")
         return
 
+=======
+>>>>>>> ce46e36d92379de9bf38a13e5603311bcb1cbf82
     status_msg = await message.answer("Analyzing against your profile...")
 
     try:
