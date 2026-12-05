@@ -18,6 +18,7 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -472,15 +473,19 @@ async def cmd_start(message: Message, state: FSMContext) -> None:
         )
 
 
-def setup_keyboard(user_id: int, field: SetupField) -> InlineKeyboardMarkup:
+def setup_keyboard(
+    user_id: int,
+    field: SetupField,
+    callback_prefix: str = "setup",
+) -> InlineKeyboardMarkup:
     buttons = [
         [
             InlineKeyboardButton(
                 text=label,
-                callback_data=f"setup:{user_id}:{field}:{value}",
+                callback_data=f"{callback_prefix}:{user_id}:{field}:{index}",
             )
         ]
-        for label, value in SETUP_CHOICES[field]
+        for index, (label, _) in enumerate(SETUP_CHOICES[field])
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
@@ -570,7 +575,7 @@ async def store_setup_value(
     value: str,
 ) -> tuple[Literal["next", "edited", "completed"], SetupField | None]:
     data = await state.get_data()
-    if data.get("editing_profile_field") == field:
+    if data.get("edit_single_field", data.get("editing_profile_field")) == field:
         update_profile_field(user_id, field, value)
         await state.clear()
         return "edited", None
@@ -755,6 +760,19 @@ async def process_pitch_language(message: Message, state: FSMContext) -> None:
 
 @dp.callback_query(F.data.startswith("setup:"))
 async def process_setup_choice(callback: CallbackQuery, state: FSMContext) -> None:
+    await process_preset_choice(callback, state, "setup")
+
+
+@dp.callback_query(F.data.startswith("edit_preset:"))
+async def process_edit_preset_choice(callback: CallbackQuery, state: FSMContext) -> None:
+    await process_preset_choice(callback, state, "edit_preset")
+
+
+async def process_preset_choice(
+    callback: CallbackQuery,
+    state: FSMContext,
+    callback_prefix: str,
+) -> None:
     if callback.message is None or callback.data is None:
         await callback.answer("This setup prompt is no longer available.", show_alert=True)
         return
@@ -775,16 +793,76 @@ async def process_setup_choice(callback: CallbackQuery, state: FSMContext) -> No
     if callback.from_user.id != owner_id or field is None:
         await callback.answer("This setup button belongs to another user.", show_alert=True)
         return
-    if await state.get_state() != SETUP_STATES[field].state:
-        await callback.answer("That setup step has expired. Use /setup to restart.", show_alert=True)
-        return
-    value = parts[3]
+    choice_token = parts[3]
+    try:
+        choice_index = int(choice_token)
+    except ValueError:
+        value = choice_token
+    else:
+        choices = SETUP_CHOICES[field]
+        if choice_index < 0 or choice_index >= len(choices):
+            await callback.answer("Invalid setup choice.", show_alert=True)
+            return
+        value = choices[choice_index][1]
     if value not in {choice_value for _, choice_value in SETUP_CHOICES[field]}:
         await callback.answer("Invalid setup choice.", show_alert=True)
         return
+
     await callback.answer()
-    action, next_field = await store_setup_value(owner_id, state, field, value)
-    text, keyboard = await setup_followup(state, owner_id, action, next_field)
+    if isinstance(callback.message, Message):
+        try:
+            await callback.message.edit_reply_markup(reply_markup=None)
+        except TelegramAPIError:
+            pass
+
+    data = await state.get_data()
+    if callback_prefix == "edit_preset" or data.get(
+        "edit_single_field", data.get("editing_profile_field")
+    ) == field:
+        update_profile_field(owner_id, field, value)
+        await state.clear()
+        profile = get_profile(owner_id)
+        if profile is None:
+            raise RuntimeError("Profile disappeared while updating a field.")
+        text, keyboard = format_profile(profile), profile_keyboard(owner_id)
+    else:
+        profile = get_profile(owner_id)
+        defaults = {
+            "role_and_stack": "",
+            "constraints": "",
+            "portfolio": "None",
+            "cv_summary": "Not provided",
+            "pitch_language": "Match Post Language (Auto)",
+        }
+        setup_data = {
+            name: data.get(name, profile[name] if profile else defaults[name])
+            for name in SETUP_ORDER
+        }
+        setup_data[field] = sanitize_pii(value)
+        if field == "cv_summary":
+            setup_data[field] = setup_data[field][:3000]
+        await state.set_data(setup_data)
+
+        position = SETUP_ORDER.index(field)
+        if position < len(SETUP_ORDER) - 1:
+            next_field = SETUP_ORDER[position + 1]
+            await state.set_state(SETUP_STATES[next_field])
+            text, keyboard = SETUP_PROMPTS[next_field], setup_keyboard(owner_id, next_field)
+        else:
+            save_profile(
+                user_id=owner_id,
+                role_and_stack=setup_data["role_and_stack"],
+                constraints=setup_data["constraints"],
+                portfolio=setup_data["portfolio"],
+                cv_summary=setup_data["cv_summary"],
+                pitch_language=setup_data["pitch_language"],
+            )
+            await state.clear()
+            text, keyboard = (
+                "Your custom criteria are saved! Forward or paste a vacancy to screen it.",
+                None,
+            )
+
     await bot.send_message(
         callback.message.chat.id,
         text,
@@ -844,12 +922,12 @@ async def process_profile_action(callback: CallbackQuery, state: FSMContext) -> 
 
     await callback.answer()
     await state.clear()
-    await state.update_data(editing_profile_field=field)
+    await state.update_data(edit_single_field=field)
     await state.set_state(SETUP_STATES[field])
     await bot.send_message(
         callback.message.chat.id,
         SETUP_PROMPTS[field],
-        reply_markup=setup_keyboard(owner_id, field),
+        reply_markup=setup_keyboard(owner_id, field, "edit_preset"),
     )
 
 
