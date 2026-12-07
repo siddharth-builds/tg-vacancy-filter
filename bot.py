@@ -38,7 +38,7 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_PRIMARY_MODEL = "gemini-2.5-flash"
+GEMINI_PRIMARY_MODEL = "gemini-3.5-flash-lite"
 GEMINI_FALLBACK_MODEL = (
     os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-2.5-flash-lite"
 )
