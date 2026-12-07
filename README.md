@@ -2,6 +2,8 @@
 
 A universal, multi-user Telegram job and vacancy screener for any career or industry. It compares job posts with each user's role, skills, work preferences, portfolio, and optional CV using Google Gemini, then drafts tailored outreach in the user's preferred language.
 
+The interface and generated analysis are available in Russian and English. Choose a language from `/start` or switch it later with `/lang`.
+
 ## What it does
 
 Set up a profile with `/setup`, then send the bot the text or caption of a vacancy (at least 30 characters). The bot supports technology, design, video, marketing, sales, customer support, operations, finance, writing, healthcare, and other fields. It returns:
@@ -15,7 +17,7 @@ Set up a profile with `/setup`, then send the bot the text or caption of a vacan
 - Potential dealbreakers and recruiter contact details, if listed
 - A tailored outreach draft for APPLY and MAYBE results, with buttons to regenerate it in English or Russian or make it shorter
 
-Profiles are stored separately by Telegram user ID in the local `profiles.db` SQLite database. Use `/profile` to review your saved criteria, update individual fields (including your CV), or run the full setup again.
+Profiles and language preferences are stored separately per pseudonymous user key in the local `profiles.db` SQLite database. Use `/profile` to review your saved criteria, update individual fields (including your CV and grammatical gender), or run the full setup again.
 
 ## Requirements
 
@@ -76,7 +78,7 @@ When the terminal reports that the bot is running, open it in Telegram and send 
 ## Use
 
 1. Start a chat with your bot and send `/start`.
-2. Send `/setup` and complete the five steps for your target role and skills, work preferences, portfolio or work samples, optional CV summary, and pitch language. Choose a preset button or type a custom answer at each step. The CV step also accepts UTF-8 `.txt` and `.md` files and stores up to 3,000 characters.
+2. Send `/setup` and complete the six steps for your target role and skills, work preferences, portfolio or work samples, optional CV summary, pitch language, and grammatical gender. Choose a preset button or type a custom answer at each step. The CV step also accepts UTF-8 `.txt` and `.md` files and stores up to 3,000 characters. Use **Back to Start** on any setup step to clear the active draft and return to the start menu.
 3. Forward a vacancy or paste its full text. Posts shorter than 30 characters are rejected.
 4. Review the detailed breakdown. For APPLY and MAYBE results, use the contact button (when a Telegram handle is listed) or regenerate the draft pitch with the action buttons.
 
@@ -84,14 +86,14 @@ The bot analyzes message text and captions. It does not extract text from images
 
 ## Configuration and limitations
 
-- The candidate profile, work preferences, relevant experience, and outreach language are configured individually with `/setup`; no software-engineering background is assumed.
+- The candidate profile, work preferences, relevant experience, grammatical gender, and outreach language are configured individually with `/setup`; no software-engineering background is assumed.
 - The Gemini model is configured in `analyze_vacancy()`.
 - Results are AI-generated and may be incomplete or incorrect. Treat the verdict, extracted terms, and generated message as assistance—not legal, employment, or financial advice—and check the original posting yourself.
 - Sanitized vacancy text and saved profile details (including any CV summary) are sent to the configured Gemini API for analysis and pitch generation.
 
 ## Privacy & PII Safety
 
-- Profiles are keyed in SQLite by an HMAC-SHA256 pseudonym derived from the Telegram user ID and the bot token; the raw user ID is not stored in `user_profiles`.
+- Profiles and language settings are keyed in SQLite by an HMAC-SHA256 pseudonym derived from the Telegram user ID and the bot token; the raw user ID is not stored.
 - Before profile fields are saved or vacancy text is sent to Gemini, regex-based redaction masks email addresses, phone numbers, and supported government/tax ID patterns. Public `https://` links and `@handles` are preserved.
 - Redaction is a best-effort safeguard, not a guarantee. Do not upload government IDs, home addresses, confidential NDA documents, or other sensitive information.
 - Use `/delete_data` or the button in `/profile` to confirm deletion of your saved profile and CV data. The bot also clears that user's FSM state.
