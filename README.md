@@ -63,9 +63,10 @@ Profiles and language preferences are stored separately per pseudonymous user ke
    ```dotenv
    BOT_TOKEN=your_telegram_bot_token
    GEMINI_API_KEY=your_google_gemini_api_key
+   GEMINI_FALLBACK_MODEL=gemini-2.5-flash-lite
    ```
 
-   Keep `.env` private; it is excluded from Git by `.gitignore`.
+   `GEMINI_FALLBACK_MODEL` is optional; it defaults to `gemini-2.5-flash-lite` and is used if the primary model remains unavailable after retries. Keep `.env` private; it is excluded from Git by `.gitignore`.
 
 ## Run
 
@@ -79,7 +80,7 @@ When the terminal reports that the bot is running, open it in Telegram and send 
 
 1. Start a chat with your bot and send `/start`.
 2. Send `/setup` and complete the six steps for your target role and skills, work preferences, portfolio or work samples, optional CV summary, pitch language, and grammatical gender. Choose a preset button or type a custom answer at each step. The CV step also accepts UTF-8 `.txt` and `.md` files and stores up to 3,000 characters. Use **Back to Start** on any setup step to clear the active draft and return to the start menu.
-3. Forward a vacancy or paste its full text. Posts shorter than 30 characters are rejected.
+3. Forward a vacancy or paste its full text. Posts shorter than 30 characters are rejected. The bot cannot read a vacancy from a link alone; for a link with little descriptive text, paste or forward the full vacancy.
 4. Review the detailed breakdown. For APPLY and MAYBE results, use the contact button (when a Telegram handle is listed) or regenerate the draft pitch with the action buttons.
 
 The bot analyzes message text and captions. It does not extract text from images or other attachments.
@@ -87,7 +88,8 @@ The bot analyzes message text and captions. It does not extract text from images
 ## Configuration and limitations
 
 - The candidate profile, work preferences, relevant experience, grammatical gender, and outreach language are configured individually with `/setup`; no software-engineering background is assumed.
-- The Gemini model is configured in `analyze_vacancy()`.
+- The primary Gemini model is configured in `bot.py`; set `GEMINI_FALLBACK_MODEL` to override the fallback.
+- Temporary Gemini 429/503 errors are retried with exponential backoff; persistent primary-model 503 errors use the configured fallback model.
 - Results are AI-generated and may be incomplete or incorrect. Treat the verdict, extracted terms, and generated message as assistance—not legal, employment, or financial advice—and check the original posting yourself.
 - Sanitized vacancy text and saved profile details (including any CV summary) are sent to the configured Gemini API for analysis and pitch generation.
 

@@ -112,9 +112,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "deletion_cancelled": "Deletion cancelled.",
         "deletion_unchanged": "Deletion cancelled. Your profile and CV data are unchanged.",
         "analysis_send_full": "Send or forward the full job description text.",
+        "analysis_link_only": (
+            "I can't read a vacancy from a link alone. Copy and paste the vacancy text, "
+            "or forward the full post for accurate analysis."
+        ),
         "analysis_setup_first": "Please run /setup first so I know your skills and dealbreakers.",
         "analyzing": "Analyzing against your profile...",
-        "analysis_error": "Error analyzing post: <code>{error}</code>",
+        "analysis_service_busy": (
+            "⚠️ The AI service is temporarily experiencing high demand. "
+            "Please resend the job posting in 10–15 seconds."
+        ),
+        "analysis_failed": "⚠️ I couldn't analyze this job posting. Please try again later.",
         "result_apply": "🟢 APPLY",
         "result_maybe": "🟡 MAYBE",
         "result_skip": "🔴 SKIP",
@@ -140,7 +148,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "vacancy_invalid": "The vacancy context is invalid. Please send the post again.",
         "unknown_pitch_action": "Unknown pitch action.",
         "generating_pitch": "Generating updated pitch...",
-        "pitch_error": "Could not regenerate the pitch: <code>{error}</code>",
+        "pitch_failed": "⚠️ I couldn't update the application message. Please try again later.",
         "language_ru": "🇷🇺 Русский",
         "language_en": "🇬🇧 English",
         "gender_label_male": "Male",
@@ -254,9 +262,17 @@ MESSAGES: dict[str, dict[str, str]] = {
         "deletion_cancelled": "Удаление отменено.",
         "deletion_unchanged": "Удаление отменено. Профиль и данные резюме не изменены.",
         "analysis_send_full": "Отправьте или перешлите полный текст вакансии.",
+        "analysis_link_only": (
+            "Я не могу прочитать вакансию только по ссылке. Скопируйте и вставьте текст вакансии "
+            "или перешлите полный пост для точного анализа."
+        ),
         "analysis_setup_first": "Сначала отправьте /setup, чтобы указать навыки и ограничения.",
         "analyzing": "Сравниваю вакансию с вашим профилем...",
-        "analysis_error": "Ошибка анализа вакансии: <code>{error}</code>",
+        "analysis_service_busy": (
+            "⚠️ Сервис AI временно перегружен. Пожалуйста, попробуйте отправить вакансию "
+            "ещё раз через 10–15 секунд."
+        ),
+        "analysis_failed": "⚠️ Не удалось проанализировать вакансию. Попробуйте позже.",
         "result_apply": "🟢 ПОДХОДИТ",
         "result_maybe": "🟡 ВОЗМОЖНО",
         "result_skip": "🔴 НЕ ПОДХОДИТ",
@@ -282,7 +298,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "vacancy_invalid": "Контекст вакансии некорректен. Отправьте вакансию ещё раз.",
         "unknown_pitch_action": "Неизвестное действие с сообщением.",
         "generating_pitch": "Создаю обновлённый вариант сообщения...",
-        "pitch_error": "Не удалось обновить сообщение: <code>{error}</code>",
+        "pitch_failed": "⚠️ Не удалось обновить сопроводительное сообщение. Попробуйте позже.",
         "language_ru": "🇷🇺 Русский",
         "language_en": "🇬🇧 English",
         "gender_label_male": "Мужской",

@@ -4,7 +4,9 @@ import hashlib
 import hmac
 import html
 import io
+import logging
 import os
+import random
 import re
 import socket
 import sqlite3
@@ -26,6 +28,7 @@ from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from dotenv import load_dotenv
 from google import genai
+from google.genai.errors import APIError
 from google.genai import types
 from pydantic import BaseModel, Field
 
@@ -35,16 +38,76 @@ load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_PRIMARY_MODEL = "gemini-2.5-flash"
+GEMINI_FALLBACK_MODEL = (
+    os.getenv("GEMINI_FALLBACK_MODEL") or "gemini-2.5-flash-lite"
+)
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 dp = Dispatcher(storage=MemoryStorage())
+logger = logging.getLogger(__name__)
 
 DB_PATH = "profiles.db"
 COOLDOWN_SECONDS = 8
 DAILY_LIMIT = 25
 MAX_CV_FILE_BYTES = 50 * 1024
+GEMINI_RETRY_DELAYS_SECONDS = (1.5, 3.0, 6.0)
 DAILY_USAGE: collections.Counter[tuple[str, str]] = collections.Counter()
 LAST_REQUEST_AT: dict[str, float] = {}
+
+
+async def generate_gemini_with_retries(
+    model: str,
+    *,
+    contents: str,
+    config: types.GenerateContentConfig,
+):
+    for attempt in range(len(GEMINI_RETRY_DELAYS_SECONDS) + 1):
+        try:
+            return await client.aio.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
+        except APIError as exc:
+            if exc.code not in {429, 503}:
+                raise
+            if attempt == len(GEMINI_RETRY_DELAYS_SECONDS):
+                raise
+            delay = GEMINI_RETRY_DELAYS_SECONDS[attempt]
+            await asyncio.sleep(delay + random.uniform(0, 0.5))
+    raise RuntimeError("Gemini retry loop ended without a response.")
+
+
+async def generate_gemini_content(
+    *,
+    contents: str,
+    config: types.GenerateContentConfig,
+):
+    try:
+        return await generate_gemini_with_retries(
+            GEMINI_PRIMARY_MODEL,
+            contents=contents,
+            config=config,
+        )
+    except APIError as exc:
+        if exc.code != 503 or GEMINI_FALLBACK_MODEL == GEMINI_PRIMARY_MODEL:
+            raise
+        logger.warning(
+            "Primary Gemini model %s remained unavailable; trying fallback %s",
+            GEMINI_PRIMARY_MODEL,
+            GEMINI_FALLBACK_MODEL,
+            exc_info=True,
+        )
+    return await generate_gemini_with_retries(
+        GEMINI_FALLBACK_MODEL,
+        contents=contents,
+        config=config,
+    )
+
+
+def is_transient_gemini_error(error: Exception) -> bool:
+    return isinstance(error, APIError) and error.code in {429, 503}
 
 
 def reserve_model_request(user_id: int, language: str = "ru") -> str | None:
@@ -134,6 +197,21 @@ def sanitize_pii(text: str) -> str:
     for index, url in enumerate(urls):
         sanitized = sanitized.replace(f"__PUBLIC_URL_{index}__", url)
     return sanitized
+
+
+JOB_URL_PATTERN = re.compile(
+    r"(?<![\w@])(?:https?://)?(?:www\.)?"
+    r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}"
+    r"(?::\d+)?(?:[/?#][^\s<>]*)?",
+    flags=re.IGNORECASE,
+)
+
+
+def is_url_only_input(text: str) -> bool:
+    if not JOB_URL_PATTERN.search(text):
+        return False
+    descriptive_text = JOB_URL_PATTERN.sub(" ", text).strip()
+    return len(descriptive_text) < 40
 
 
 def create_user_profiles_table(conn: sqlite3.Connection) -> None:
@@ -502,8 +580,7 @@ async def analyze_vacancy(
     language: str,
     gender: str,
 ) -> VacancyAnalysis:
-    response = await client.aio.models.generate_content(
-        model="gemini-3.5-flash-lite",
+    response = await generate_gemini_content(
         contents=(
             "Analyze the job post against the candidate profile below.\n\n"
             f"{candidate_profile_xml(profile)}\n\n"
@@ -1328,8 +1405,7 @@ When <pitch_length> says "shorter", make the pitch shorter than the existing pit
     )
     analysis_xml = "<analysis_result>\n" + "\n".join(analysis_fields) + "\n</analysis_result>"
 
-    response = await client.aio.models.generate_content(
-        model="gemini-3.5-flash-lite",
+    response = await generate_gemini_content(
         contents=(
             f"{candidate_profile_xml(profile)}\n"
             f"<output_language>{output_language_xml}</output_language>\n"
@@ -1360,6 +1436,9 @@ async def handle_vacancy(message: Message, state: FSMContext) -> None:
         return
     language = get_language(message.from_user.id)
     raw_text = (message.text or message.caption or "")[:6000]
+    if is_url_only_input(raw_text):
+        await message.answer(tr(language, "analysis_link_only"))
+        return
     if len(raw_text.strip()) < 30:
         await message.answer(tr(language, "analysis_send_full"))
         return
@@ -1399,9 +1478,13 @@ async def handle_vacancy(message: Message, state: FSMContext) -> None:
         )
 
     except Exception as exc:
-        await status_msg.edit_text(
-            tr(language, "analysis_error", error=html.escape(str(exc)))
+        logger.exception("Vacancy analysis failed")
+        error_key = (
+            "analysis_service_busy"
+            if is_transient_gemini_error(exc)
+            else "analysis_failed"
         )
+        await status_msg.edit_text(tr(language, error_key))
 
 
 @dp.callback_query(F.data.startswith("pitch:"))
@@ -1460,9 +1543,15 @@ async def process_pitch_action(callback: CallbackQuery, state: FSMContext) -> No
             shorter=action == "short",
         )
     except Exception as exc:
+        logger.exception("Outreach pitch regeneration failed")
+        error_key = (
+            "analysis_service_busy"
+            if is_transient_gemini_error(exc)
+            else "pitch_failed"
+        )
         await bot.send_message(
             callback.message.chat.id,
-            tr(ui_language, "pitch_error", error=html.escape(str(exc))),
+            tr(ui_language, error_key),
         )
         return
 
