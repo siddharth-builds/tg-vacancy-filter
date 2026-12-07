@@ -11,7 +11,7 @@ Set up a profile with `/setup`, then send the bot the text or caption of a vacan
 - One-tap inline presets plus free-text profile setup for any career
 - Optional CV/experience summary from pasted text or UTF-8 `.txt` / `.md` files (up to 3,000 characters)
 - **APPLY**, **MAYBE**, or **SKIP** recommendation
-- Industry and level, plus a fit score out of 100
+- Industry and level, plus a calibrated fit score out of 100 with a concrete evidence-based rationale
 - Matched and missing requirements, and a short role summary
 - Compensation, contract, schedule, and location/work-format details
 - Potential dealbreakers and recruiter contact details, if listed

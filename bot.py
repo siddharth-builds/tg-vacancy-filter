@@ -507,7 +507,12 @@ class VacancyAnalysis(BaseModel):
     fit_score: int = Field(
         ge=0,
         le=100,
-        description="0-100 fit against the user's target role, skills, and CV.",
+        description="A calibrated integer from 0 to 100 based on the candidate's role, skills, CV, and job conditions; follow the score bands in the system prompt and do not default to a midpoint.",
+    )
+    score_justification: list[str] = Field(
+        min_length=2,
+        max_length=3,
+        description="Two or three concrete pros/cons that justify the exact fit_score, each tied to evidence in the candidate's CV/profile and the specific vacancy text.",
     )
     matched_requirements: list[str] = Field(
         description="Skills, tools, certifications, and experience in the post that match the user's profile and CV."
@@ -563,14 +568,20 @@ Security Rules:
 
 Rules:
 1. Compare every relevant requirement with the user's target role, skills, CV, and work preferences. Match transferable experience and domain-specific credentials without inventing qualifications.
-2. Score fit_score from 0 to 100 against the user's target role, skills, and CV.
-3. Identify matched and missing requirements separately, including relevant skills, tools, certifications, and experience. Return 2–3 concise role_summary bullets describing duties and work environment.
-4. Evaluate constraints strictly. If any stated dealbreaker is violated (including location, schedule, commission-only pay, visa/contract rules, or minimum experience), set verdict to SKIP and list the exact blockers.
-5. Report the industry and level; use "Not specified" when the post does not provide enough information.
-6. Describe compensation, contract/employment type, schedule, and location/remote status. Normalize a Telegram contact as @username; include an email or link when provided, otherwise use "Not listed".
-7. Write all generated response text in {output_language}; the selected interface/output language takes precedence over the legacy pitch-language preference.
-8. For APPLY or MAYBE, write a concise, polite application message referencing concrete matching skills, CV highlights, and portfolio links. For SKIP, outreach_pitch must be an empty string.
-9. Write all generated explanatory text, summaries, and outreach_pitch in {output_language}. Use first-person phrasing in the outreach pitch and any candidate-specific summary; maintain {grammatical_gender} grammatical agreement in every generated phrase about the candidate, including past-tense verbs and adjectives.
+2. Calibrate fit_score using these bands:
+   - 0–25: wrong domain/profession or a critical blocker is violated, such as a required remote arrangement when the vacancy is on-site only.
+   - 26–49: partial overlap, missing core skills, or a mismatch in experience level.
+   - 50–74: good match with minor gaps in tools, schedule, or salary expectations.
+   - 75–100: strong alignment across role, skills, experience, and work conditions.
+   Choose a score from the evidence rather than defaulting to a midpoint.
+3. Return exactly 2–3 concrete score_justification pros/cons that explain the exact fit_score. Tie every point to specific evidence in the candidate's CV/profile and the vacancy text; do not invent evidence or use generic claims.
+4. Identify matched and missing requirements separately, including relevant skills, tools, certifications, and experience. Return 2–3 concise role_summary bullets describing duties and work environment.
+5. Evaluate constraints strictly. If any stated dealbreaker is violated (including location, schedule, commission-only pay, visa/contract rules, or minimum experience), set verdict to SKIP and list the exact blockers.
+6. Report the industry and level; use "Not specified" when the post does not provide enough information.
+7. Describe compensation, contract/employment type, schedule, and location/remote status. Normalize a Telegram contact as @username; include an email or link when provided, otherwise use "Not listed".
+8. Write all generated response text in {output_language}; the selected interface/output language takes precedence over the legacy pitch-language preference.
+9. For APPLY or MAYBE, write a concise, polite application message referencing concrete matching skills, CV highlights, and portfolio links. For SKIP, outreach_pitch must be an empty string.
+10. Write all generated explanatory text, summaries, and outreach_pitch in {output_language}. Use first-person phrasing in the outreach pitch and any candidate-specific summary; maintain {grammatical_gender} grammatical agreement in every generated phrase about the candidate, including past-tense verbs and adjectives.
 """
 
 
@@ -635,6 +646,12 @@ def start_keyboard(language: str) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(
                     text=tr(language, "start_setup"),
                     callback_data="flow:setup",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text=tr(language, "back_start"),
+                    callback_data="flow:restart",
                 )
             ],
         ]
@@ -1314,6 +1331,7 @@ def format_vacancy_analysis(result: VacancyAnalysis, language: str) -> str:
         f"<b>{badge} — {html.escape(result.role_title)}</b>",
         f"{tr(language, 'result_industry')} {html.escape(result.industry_and_level)}",
         f"{tr(language, 'result_fit')} {result.fit_score}/100",
+        f"{tr(language, 'result_score_justification')}{format_items(result.score_justification, tr(language, 'none_identified'))}",
         f"{tr(language, 'result_matched')}{format_items(result.matched_requirements, tr(language, 'none_identified'))}",
         f"{tr(language, 'result_missing')}{format_items(result.missing_requirements, tr(language, 'none_identified'))}",
         f"{tr(language, 'result_summary')}{format_items(result.role_summary, tr(language, 'none_identified'))}",
@@ -1334,7 +1352,7 @@ def vacancy_action_keyboard(
     language: str,
 ) -> InlineKeyboardMarkup:
     buttons: list[list[InlineKeyboardButton]] = []
-    if re.fullmatch(r"^@[A-Za-z0-9_]{5,32}$", result.recruiter_handle):
+    if result.verdict != "SKIP" and re.fullmatch(r"^@[A-Za-z0-9_]{5,32}$", result.recruiter_handle):
         username = result.recruiter_handle[1:]
         buttons.append(
             [
@@ -1344,24 +1362,33 @@ def vacancy_action_keyboard(
                 )
             ]
         )
-    buttons.extend(
+    if result.verdict != "SKIP":
+        buttons.extend(
+            [
+                [
+                    InlineKeyboardButton(
+                        text=tr(language, "english_pitch"),
+                        callback_data=f"pitch:{user_id}:en",
+                    ),
+                    InlineKeyboardButton(
+                        text=tr(language, "russian_pitch"),
+                        callback_data=f"pitch:{user_id}:ru",
+                    ),
+                ],
+                [
+                    InlineKeyboardButton(
+                        text=tr(language, "shorter_pitch"),
+                        callback_data=f"pitch:{user_id}:short",
+                    )
+                ],
+            ]
+        )
+    buttons.append(
         [
-            [
-                InlineKeyboardButton(
-                    text=tr(language, "english_pitch"),
-                    callback_data=f"pitch:{user_id}:en",
-                ),
-                InlineKeyboardButton(
-                    text=tr(language, "russian_pitch"),
-                    callback_data=f"pitch:{user_id}:ru",
-                ),
-            ],
-            [
-                InlineKeyboardButton(
-                    text=tr(language, "shorter_pitch"),
-                    callback_data=f"pitch:{user_id}:short",
-                )
-            ],
+            InlineKeyboardButton(
+                text=tr(language, "back_start"),
+                callback_data="flow:restart",
+            )
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=buttons)
@@ -1464,14 +1491,13 @@ async def handle_vacancy(message: Message, state: FSMContext) -> None:
             language,
             profile["gender"],
         )
-        reply_markup = None
         if result.verdict != "SKIP":
             await state.update_data(
                 vacancy_post=sanitized_post,
                 vacancy_profile=profile,
                 vacancy_analysis=result.model_dump(),
             )
-            reply_markup = vacancy_action_keyboard(result, user_id, language)
+        reply_markup = vacancy_action_keyboard(result, user_id, language)
         await status_msg.edit_text(
             format_vacancy_analysis(result, language),
             reply_markup=reply_markup,

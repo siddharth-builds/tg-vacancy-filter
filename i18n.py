@@ -14,7 +14,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "setup_constraints": (
             "<b>Step 2/6 — Work Preferences & Dealbreakers</b>\n"
-            "Choose a preset or type your location, schedule, contract, and experience limits."
+            "Choose a preset or type your location, schedule, contract, and experience limits. "
+            "If none of the presets fit, just type your own conditions in free text "
+            "(e.g., full-time, 2/2 or 3/3 shift schedule, no business trips, flexible mornings, from $1,500)."
         ),
         "setup_portfolio": (
             "<b>Step 3/6 — Portfolio, LinkedIn or Work Samples</b>\n"
@@ -64,7 +66,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "\n\n<i>Do not upload government IDs, home addresses, or confidential NDA documents. "
             "Emails and phone numbers are automatically redacted before AI analysis.</i>"
         ),
-        "back_start": "🔄 Back to Start",
+        "back_start": "🏠 Main Menu",
         "restart_message": "You are back at the start. Choose an option below.",
         "profile_role": "✏️ Role & Skills",
         "profile_constraints": "✏️ Dealbreakers",
@@ -128,6 +130,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "result_skip": "🔴 SKIP",
         "result_industry": "<b>Industry & Level:</b>",
         "result_fit": "<b>Fit Score:</b>",
+        "result_score_justification": "\n<b>Score Rationale:</b>\n",
         "result_matched": "\n<b>Matched:</b>\n",
         "result_missing": "\n<b>Missing / Gaps:</b>\n",
         "result_summary": "\n<b>Role Summary:</b>\n",
@@ -164,7 +167,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         ),
         "setup_constraints": (
             "<b>Шаг 2/6 — Условия работы и ограничения</b>\n"
-            "Выберите вариант или укажите местоположение, график, тип договора и ограничения по опыту."
+            "Выберите вариант или укажите местоположение, график, тип договора и ограничения по опыту. "
+            "Если ни один вариант не подходит — просто напишите свои условия текстом "
+            "(например: полный день, график 2/2 или 3/3, без командировок, гибкое утро, от 80 000 ₽)."
         ),
         "setup_portfolio": (
             "<b>Шаг 3/6 — Портфолио, LinkedIn или примеры работ</b>\n"
@@ -214,7 +219,7 @@ MESSAGES: dict[str, dict[str, str]] = {
             "\n\n<i>Не отправляйте государственные идентификаторы, домашний адрес или конфиденциальные документы. "
             "Email и номера телефонов автоматически скрываются перед анализом ИИ.</i>"
         ),
-        "back_start": "🔄 В начало",
+        "back_start": "🏠 В начало",
         "restart_message": "Вы вернулись в начало. Выберите действие ниже.",
         "profile_role": "✏️ Должность и навыки",
         "profile_constraints": "✏️ Ограничения",
@@ -278,6 +283,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "result_skip": "🔴 НЕ ПОДХОДИТ",
         "result_industry": "<b>Сфера и уровень:</b>",
         "result_fit": "<b>Соответствие:</b>",
+        "result_score_justification": "\n<b>Обоснование оценки:</b>\n",
         "result_matched": "\n<b>Совпадения:</b>\n",
         "result_missing": "\n<b>Недостаёт:</b>\n",
         "result_summary": "\n<b>Обязанности:</b>\n",
